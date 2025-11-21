@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GeminiTube Options</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+      background: #ffffff;
+      color: #000000;
+      padding: 40px;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+
+    .header {
+      margin-bottom: 40px;
+    }
+
+    h1 {
+      font-size: 28px;
+      font-weight: 600;
+      margin-bottom: 8px;
+      letter-spacing: -0.5px;
+    }
+
+    .subtitle {
+      font-size: 14px;
+      color: #666666;
+    }
+
+    .section {
+      margin-bottom: 32px;
+      padding: 24px;
+      border: 1px solid #e0e0e0;
+    }
+
+    .section-title {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      margin-bottom: 8px;
+      color: #000000;
+    }
+
+    input[type="text"],
+    input[type="password"] {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid #000000;
+      background: #ffffff;
+      font-size: 14px;
+      font-family: 'Courier New', monospace;
+      transition: all 0.2s;
+    }
+
+    input[type="text"]:focus,
+    input[type="password"]:focus {
+      outline: none;
+      border: 2px solid #000000;
+      padding: 11px;
+    }
+
+    .help-text {
+      font-size: 12px;
+      color: #666666;
+      margin-top: 6px;
+      line-height: 1.5;
+    }
+
+    .help-text a {
+      color: #000000;
+      text-decoration: underline;
+    }
+
+    .help-text a:hover {
+      opacity: 0.7;
+    }
+
+    .button {
+      padding: 12px 24px;
+      background: #000000;
+      color: #ffffff;
+      border: 1px solid #000000;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .button:hover {
+      background: #333333;
+    }
+
+    .button:active {
+      transform: scale(0.98);
+    }
+
+    .button-secondary {
+      background: #ffffff;
+      color: #000000;
+      margin-left: 8px;
+    }
+
+    .button-secondary:hover {
+      background: #f5f5f5;
+    }
+
+    .status {
+      margin-top: 16px;
+      padding: 12px 16px;
+      font-size: 13px;
+      border: 1px solid #000000;
+      display: none;
+    }
+
+    .status.success {
+      background: #000000;
+      color: #ffffff;
+    }
+
+    .status.error {
+      background: #ffffff;
+      color: #000000;
+      border-color: #ff0000;
+    }
+
+    .info-box {
+      background: #f5f5f5;
+      padding: 16px;
+      border: 1px solid #e0e0e0;
+      font-size: 13px;
+      line-height: 1.6;
+      margin-top: 16px;
+    }
+
+    .info-box strong {
+      display: block;
+      margin-bottom: 8px;
+      color: #000000;
+    }
+
+    .info-box ul {
+      margin-left: 20px;
+      margin-top: 8px;
+    }
+
+    .info-box li {
+      margin: 4px 0;
+    }
+
+    code {
+      background: #ffffff;
+      padding: 2px 6px;
+      border: 1px solid #e0e0e0;
+      font-family: 'Courier New', monospace;
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>GeminiTube Settings</h1>
+    <div class="subtitle">Configure your Google Gemini API key</div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">API Configuration</div>
+
+    <form id="optionsForm">
+      <div class="form-group">
+        <label for="apiKey">Gemini API Key</label>
+        <input type="password" id="apiKey" placeholder="Enter your Gemini API key" required>
+        <div class="help-text">
+          Don't have an API key? Get one from
+          <a href="https://aistudio.google.com/app/apikey" target="_blank">Google AI Studio</a>
+        </div>
+      </div>
+
+      <div>
+        <button type="submit" class="button">Save Settings</button>
+        <button type="button" id="testBtn" class="button button-secondary">Test Connection</button>
+      </div>
+
+      <div id="status" class="status"></div>
+    </form>
+
+    <div class="info-box">
+      <strong>Available Models:</strong>
+      <ul>
+        <li><code>gemini-1.5-flash</code> - Fast and efficient for most tasks</li>
+        <li><code>gemini-2.0-flash-thinking-exp</code> - Advanced reasoning capabilities</li>
+        <li><code>gemini-1.5-pro</code> - Most capable for complex analysis</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">How to Use</div>
+    <div class="info-box">
+      <ol style="margin-left: 20px;">
+        <li>Get your Gemini API key from Google AI Studio</li>
+        <li>Enter and save your API key above</li>
+        <li>Navigate to any YouTube video</li>
+        <li>Click the ▶ button in the top-right corner</li>
+        <li>Select a model and choose an action</li>
+        <li>Wait for Gemini to analyze the video</li>
+      </ol>
+    </div>
+  </div>
+
+  <script src="options.js"></script>
+</body>
+</html>

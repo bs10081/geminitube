@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GeminiTube</title>
+  <link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <div class="header">
+      <h1 class="title">GeminiTube</h1>
+      <p class="subtitle">AI 驅動的 YouTube 影片分析</p>
+    </div>
+
+    <!-- Info Box -->
+    <div class="info-box">
+      <div class="info-icon">ℹ</div>
+      <div class="info-text">
+        使用 Gemini AI 分析 YouTube 影片。支援視覺分析，即使沒有字幕也能理解影片內容。
+      </div>
+    </div>
+
+    <!-- Model Selector -->
+    <div class="model-section">
+      <label class="section-label">選擇模型</label>
+      <div class="model-buttons">
+        <button class="model-btn active" data-model="gemini-1.5-flash">
+          <span class="model-name">Flash</span>
+          <span class="model-desc">快速</span>
+        </button>
+        <button class="model-btn" data-model="gemini-1.5-pro">
+          <span class="model-name">Pro</span>
+          <span class="model-desc">強大</span>
+        </button>
+        <button class="model-btn" data-model="gemini-2.0-flash-thinking-exp">
+          <span class="model-name">Thinking</span>
+          <span class="model-desc">推理</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Action Buttons -->
+    <div class="actions-section">
+      <label class="section-label">選擇分析類型</label>
+      <div class="action-buttons">
+        <button class="action-btn" data-action="summarize">
+          <span class="action-icon">📝</span>
+          <span class="action-text">總結影片</span>
+        </button>
+        <button class="action-btn" data-action="extract">
+          <span class="action-icon">💡</span>
+          <span class="action-text">關鍵要點</span>
+        </button>
+        <button class="action-btn" data-action="moments">
+          <span class="action-icon">⭐</span>
+          <span class="action-text">精彩時刻</span>
+        </button>
+        <button class="action-btn" data-action="visual">
+          <span class="action-icon">👁️</span>
+          <span class="action-text">視覺分析</span>
+        </button>
+        <button class="action-btn" data-action="custom">
+          <span class="action-icon">✏️</span>
+          <span class="action-text">自訂提示詞</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Result Area -->
+    <div class="result-section">
+      <div class="result-header">
+        <label class="section-label">分析結果</label>
+        <button class="copy-btn" id="copyBtn" title="複製結果" style="display: none;">
+          <span class="copy-icon">📋</span>
+        </button>
+      </div>
+      <div class="result-content" id="resultContent">
+        <div class="empty-state">
+          <div class="empty-icon">🎬</div>
+          <p class="empty-text">在 YouTube 影片頁面點擊上方按鈕開始分析</p>
+          <p class="empty-hint">首次使用請先登入 Gemini (gemini.google.com)</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>
