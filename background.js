@@ -1,81 +1,158 @@
 // GeminiTube Background Service Worker
-// Handles opening Gemini web interface with YouTube video analysis
+// Manages Gemini web interface automation in background
 
-// Handle messages from content script
+let geminiTabId = null;
+let currentAnalysisCallback = null;
+let analysisTimeout = null;
+
+// Handle messages from side panel and content scripts
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'openGemini') {
-    openGeminiWithVideo(request.videoUrl, request.prompt, request.autoSubmit)
-      .then(result => sendResponse({ success: true, ...result }))
+  if (request.action === 'analyzeVideo') {
+    handleVideoAnalysis(request.videoUrl, request.prompt)
+      .then(result => sendResponse({ success: true, result }))
       .catch(error => sendResponse({ success: false, error: error.message }));
     return true; // Keep channel open for async response
+  }
+
+  if (request.action === 'geminiResponse') {
+    // Response from Gemini content script
+    handleGeminiResponse(request.response, request.error);
+    sendResponse({ success: true });
+    return false;
+  }
+
+  if (request.action === 'getVideoInfo') {
+    // Forward to active tab
+    forwardToActiveTab(request, sendResponse);
+    return true;
   }
 });
 
 /**
- * Open Gemini web interface and fill in the video URL and prompt
- * @param {string} videoUrl - YouTube video URL
- * @param {string} prompt - Analysis prompt
- * @param {boolean} autoSubmit - Whether to auto-submit the prompt
+ * Handle video analysis request
  */
-async function openGeminiWithVideo(videoUrl, prompt, autoSubmit = false) {
+async function handleVideoAnalysis(videoUrl, prompt) {
+  return new Promise(async (resolve, reject) => {
+    // Store callback for when we get the response
+    currentAnalysisCallback = { resolve, reject };
+
+    // Set timeout (3 minutes)
+    analysisTimeout = setTimeout(() => {
+      if (currentAnalysisCallback) {
+        currentAnalysisCallback.reject(new Error('分析超時，請稍後再試'));
+        currentAnalysisCallback = null;
+      }
+    }, 180000);
+
+    try {
+      // Create or reuse Gemini tab
+      await setupGeminiTab();
+
+      // Wait a bit for tab to be ready
+      await wait(2000);
+
+      // Send prompt to Gemini
+      await sendPromptToGemini(videoUrl, prompt);
+
+    } catch (error) {
+      clearTimeout(analysisTimeout);
+      currentAnalysisCallback = null;
+      reject(error);
+    }
+  });
+}
+
+/**
+ * Setup Gemini tab (hidden in background)
+ */
+async function setupGeminiTab() {
   try {
-    // Check if there's already a Gemini tab open
-    const tabs = await chrome.tabs.query({ url: 'https://gemini.google.com/*' });
-
-    let geminiTab;
-
-    if (tabs.length > 0) {
-      // Reuse existing Gemini tab
-      geminiTab = tabs[0];
-
-      // Focus the existing tab
-      await chrome.tabs.update(geminiTab.id, { active: true });
-      await chrome.windows.update(geminiTab.windowId, { focused: true });
-
-      // Reload the tab to ensure clean state
-      await chrome.tabs.reload(geminiTab.id);
-
-    } else {
-      // Create a new Gemini tab
-      geminiTab = await chrome.tabs.create({
-        url: 'https://gemini.google.com/app',
-        active: true
-      });
+    // Check if existing tab is still valid
+    if (geminiTabId) {
+      try {
+        const tab = await chrome.tabs.get(geminiTabId);
+        if (tab && tab.url && tab.url.includes('gemini.google.com')) {
+          // Tab exists, reload it for clean state
+          await chrome.tabs.reload(geminiTabId);
+          await waitForTabLoad(geminiTabId);
+          return;
+        }
+      } catch (e) {
+        // Tab doesn't exist anymore
+        geminiTabId = null;
+      }
     }
 
-    // Wait for the tab to load
-    await waitForTabLoad(geminiTab.id);
-
-    // Send message to the Gemini tab to fill in the content
-    await new Promise((resolve) => setTimeout(resolve, 2000)); // Extra wait for page initialization
-
-    await chrome.tabs.sendMessage(geminiTab.id, {
-      action: 'fillGemini',
-      videoUrl: videoUrl,
-      prompt: prompt,
-      autoSubmit: autoSubmit
+    // Create new Gemini tab (in background)
+    const tab = await chrome.tabs.create({
+      url: 'https://gemini.google.com/app',
+      active: false // Don't switch to this tab
     });
 
-    return {
-      tabId: geminiTab.id,
-      message: 'Gemini tab opened successfully'
-    };
+    geminiTabId = tab.id;
+
+    // Wait for tab to load
+    await waitForTabLoad(geminiTabId);
 
   } catch (error) {
-    console.error('Error opening Gemini:', error);
-    throw new Error('Failed to open Gemini tab: ' + error.message);
+    console.error('Failed to setup Gemini tab:', error);
+    throw new Error('無法打開 Gemini 頁面');
   }
 }
 
 /**
- * Wait for a tab to finish loading
- * @param {number} tabId - Tab ID to wait for
+ * Send prompt to Gemini tab
+ */
+async function sendPromptToGemini(videoUrl, prompt) {
+  if (!geminiTabId) {
+    throw new Error('Gemini tab not ready');
+  }
+
+  try {
+    // Construct full prompt with video URL
+    const fullPrompt = `${videoUrl}\n\n${prompt}`;
+
+    // Send to Gemini content script
+    await chrome.tabs.sendMessage(geminiTabId, {
+      action: 'fillAndSubmit',
+      prompt: fullPrompt
+    });
+
+  } catch (error) {
+    console.error('Failed to send prompt:', error);
+    throw new Error('無法向 Gemini 發送請求');
+  }
+}
+
+/**
+ * Handle response from Gemini
+ */
+function handleGeminiResponse(response, error) {
+  // Clear timeout
+  if (analysisTimeout) {
+    clearTimeout(analysisTimeout);
+    analysisTimeout = null;
+  }
+
+  // Call callback
+  if (currentAnalysisCallback) {
+    if (error) {
+      currentAnalysisCallback.reject(new Error(error));
+    } else {
+      currentAnalysisCallback.resolve(response);
+    }
+    currentAnalysisCallback = null;
+  }
+}
+
+/**
+ * Wait for tab to finish loading
  */
 function waitForTabLoad(tabId) {
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       reject(new Error('Tab load timeout'));
-    }, 30000); // 30 second timeout
+    }, 30000);
 
     function checkStatus() {
       chrome.tabs.get(tabId, (tab) => {
@@ -98,22 +175,48 @@ function waitForTabLoad(tabId) {
   });
 }
 
-// Extension installation
+/**
+ * Forward message to active tab
+ */
+async function forwardToActiveTab(message, sendResponse) {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (tab) {
+      chrome.tabs.sendMessage(tab.id, message, sendResponse);
+    } else {
+      sendResponse({ error: 'No active tab' });
+    }
+  } catch (error) {
+    sendResponse({ error: error.message });
+  }
+}
+
+/**
+ * Utility: wait
+ */
+function wait(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+// Handle extension installation
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
-    // Show welcome message
-    console.log('GeminiTube installed! No API key needed - uses Gemini web interface.');
+    console.log('GeminiTube installed! Uses Gemini web interface.');
   }
 
   if (details.reason === 'update') {
-    console.log('GeminiTube updated to use Gemini web interface.');
+    console.log('GeminiTube updated to version 2.0');
   }
 });
 
-// Handle tab updates to detect when Gemini page is ready
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  // Log when Gemini pages finish loading for debugging
-  if (changeInfo.status === 'complete' && tab.url && tab.url.includes('gemini.google.com')) {
-    console.log('Gemini page loaded:', tabId);
+// Clean up when tab is closed
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (tabId === geminiTabId) {
+    geminiTabId = null;
   }
+});
+
+// Handle action button click (open side panel)
+chrome.action.onClicked.addListener((tab) => {
+  chrome.sidePanel.open({ windowId: tab.windowId });
 });

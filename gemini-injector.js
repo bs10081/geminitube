@@ -1,57 +1,61 @@
-// GeminiTube - Gemini Page Injector
-// Automatically fills YouTube video link and prompt into Gemini web interface
+// GeminiTube - Gemini Page Automation
+// Automatically fills prompts and extracts responses from Gemini web interface
 
 (function() {
   'use strict';
 
+  console.log('[GeminiTube] Injector loaded on Gemini page');
+
+  let isWaitingForResponse = false;
+  let responseObserver = null;
+
   // Listen for messages from background script
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (request.action === 'fillGemini') {
-      fillGeminiPrompt(request.videoUrl, request.prompt, request.autoSubmit);
+    if (request.action === 'fillAndSubmit') {
+      fillAndSubmitPrompt(request.prompt);
       sendResponse({ success: true });
     }
     return true;
   });
 
   /**
-   * Fill the Gemini input box with YouTube URL and prompt
-   * @param {string} videoUrl - YouTube video URL
-   * @param {string} prompt - Analysis prompt
-   * @param {boolean} autoSubmit - Whether to auto-submit (default: false)
+   * Fill the Gemini input and submit, then wait for response
    */
-  async function fillGeminiPrompt(videoUrl, prompt, autoSubmit = false) {
+  async function fillAndSubmitPrompt(prompt) {
     try {
-      // Wait for Gemini page to fully load
-      await waitForGeminiReady();
+      console.log('[GeminiTube] Filling prompt...');
 
-      // Construct the full prompt with YouTube URL
-      const fullPrompt = `${videoUrl}\n\n${prompt}`;
+      // Wait for Gemini to be ready
+      await waitForGeminiReady();
 
       // Find and fill the input box
       const inputBox = await findInputBox();
       if (!inputBox) {
-        showNotification('無法找到 Gemini 輸入框，請手動貼上內容');
-        copyToClipboard(fullPrompt);
+        sendError('無法找到 Gemini 輸入框');
         return;
       }
 
       // Fill the input
-      await fillInput(inputBox, fullPrompt);
+      await fillInput(inputBox, prompt);
 
-      // Show notification
-      showNotification('已自動填入 YouTube 連結和分析提示詞！');
+      // Wait a bit for UI to update
+      await wait(500);
 
-      // Auto-submit if requested
-      if (autoSubmit) {
-        setTimeout(() => {
-          submitPrompt();
-        }, 1000);
+      // Submit the prompt
+      const submitted = await submitPrompt();
+      if (!submitted) {
+        sendError('無法提交請求');
+        return;
       }
 
+      console.log('[GeminiTube] Prompt submitted, waiting for response...');
+
+      // Start watching for response
+      await waitForResponse();
+
     } catch (error) {
-      console.error('GeminiTube injection error:', error);
-      showNotification('自動填入失敗，內容已複製到剪貼簿');
-      copyToClipboard(`${videoUrl}\n\n${prompt}`);
+      console.error('[GeminiTube] Error:', error);
+      sendError(error.message);
     }
   }
 
@@ -60,48 +64,45 @@
    */
   function waitForGeminiReady() {
     return new Promise((resolve) => {
-      // Check if already loaded
       if (document.readyState === 'complete') {
-        setTimeout(resolve, 1000); // Wait a bit more for dynamic content
+        setTimeout(resolve, 2000); // Wait for dynamic content
         return;
       }
 
-      // Wait for load event
       window.addEventListener('load', () => {
-        setTimeout(resolve, 1000);
+        setTimeout(resolve, 2000);
       });
     });
   }
 
   /**
    * Find the Gemini input box
-   * Gemini's UI may change, so we try multiple selectors
    */
   async function findInputBox() {
-    // Wait up to 10 seconds for input box to appear
-    for (let i = 0; i < 20; i++) {
-      // Try various possible selectors for Gemini input
+    // Try multiple times with different selectors
+    for (let attempt = 0; attempt < 30; attempt++) {
       const selectors = [
         'rich-textarea[placeholder*="Enter"]',
+        'rich-textarea[placeholder*="輸入"]',
         'rich-textarea',
+        'div[contenteditable="true"][role="textbox"]',
         'div[contenteditable="true"]',
-        'textarea[placeholder*="Enter"]',
-        'textarea',
         '[role="textbox"]',
-        '.ql-editor',
-        '.input-area textarea',
-        '.input-area [contenteditable]'
+        'textarea',
+        '.ql-editor'
       ];
 
       for (const selector of selectors) {
-        const element = document.querySelector(selector);
-        if (element && isVisible(element)) {
-          return element;
+        const elements = document.querySelectorAll(selector);
+        for (const element of elements) {
+          if (isVisible(element) && !element.disabled) {
+            console.log('[GeminiTube] Found input box:', selector);
+            return element;
+          }
         }
       }
 
-      // Wait 500ms before trying again
-      await new Promise(resolve => setTimeout(resolve, 500));
+      await wait(500);
     }
 
     return null;
@@ -115,7 +116,9 @@
     const style = window.getComputedStyle(element);
     return style.display !== 'none' &&
            style.visibility !== 'hidden' &&
-           style.opacity !== '0';
+           style.opacity !== '0' &&
+           element.offsetWidth > 0 &&
+           element.offsetHeight > 0;
   }
 
   /**
@@ -124,141 +127,201 @@
   async function fillInput(inputBox, text) {
     // Focus the input
     inputBox.focus();
-    await new Promise(resolve => setTimeout(resolve, 200));
+    inputBox.click();
+    await wait(300);
 
-    // Try different methods depending on input type
+    // Clear existing content
     if (inputBox.tagName === 'TEXTAREA' || inputBox.tagName === 'INPUT') {
-      // Standard input/textarea
+      inputBox.value = '';
+    } else if (inputBox.contentEditable === 'true') {
+      inputBox.textContent = '';
+      inputBox.innerHTML = '';
+    }
+
+    await wait(200);
+
+    // Set the text
+    if (inputBox.tagName === 'TEXTAREA' || inputBox.tagName === 'INPUT') {
       inputBox.value = text;
       inputBox.dispatchEvent(new Event('input', { bubbles: true }));
       inputBox.dispatchEvent(new Event('change', { bubbles: true }));
     } else if (inputBox.contentEditable === 'true') {
-      // ContentEditable div
+      // For contentEditable, use paste event for better compatibility
       inputBox.textContent = text;
       inputBox.dispatchEvent(new Event('input', { bubbles: true }));
-      inputBox.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    // Trigger additional events that Gemini might be listening to
-    inputBox.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true }));
-    inputBox.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+    // Trigger keyboard events
+    inputBox.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'a' }));
+    inputBox.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'a' }));
+
+    await wait(300);
   }
 
   /**
-   * Submit the prompt (click the send button)
+   * Submit the prompt
    */
-  function submitPrompt() {
-    // Try to find and click the submit button
+  async function submitPrompt() {
+    // Try to find and click the send button
     const buttonSelectors = [
       'button[aria-label*="Send"]',
       'button[aria-label*="送出"]',
+      'button[aria-label*="傳送"]',
       'button[type="submit"]',
-      '.send-button',
-      '[data-test-id="send-button"]'
+      'button.send-button',
+      '[data-test-id="send-button"]',
+      'button[mattooltip*="Send"]'
     ];
 
     for (const selector of buttonSelectors) {
-      const button = document.querySelector(selector);
-      if (button && isVisible(button) && !button.disabled) {
-        button.click();
-        return;
+      const buttons = document.querySelectorAll(selector);
+      for (const button of buttons) {
+        if (isVisible(button) && !button.disabled) {
+          console.log('[GeminiTube] Clicking send button:', selector);
+          button.click();
+          return true;
+        }
       }
     }
 
-    console.warn('Could not find submit button');
+    // Fallback: try to press Enter
+    const inputBox = await findInputBox();
+    if (inputBox) {
+      inputBox.dispatchEvent(new KeyboardEvent('keydown', {
+        bubbles: true,
+        key: 'Enter',
+        code: 'Enter',
+        keyCode: 13
+      }));
+      return true;
+    }
+
+    return false;
   }
 
   /**
-   * Copy text to clipboard as fallback
+   * Wait for and extract Gemini's response
    */
-  function copyToClipboard(text) {
-    // Try modern clipboard API first
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).catch(err => {
-        console.error('Clipboard write failed:', err);
-        fallbackCopy(text);
+  async function waitForResponse() {
+    return new Promise((resolve) => {
+      let checkCount = 0;
+      const maxChecks = 360; // 3 minutes max (360 * 500ms)
+
+      const checkInterval = setInterval(async () => {
+        checkCount++;
+
+        // Timeout after max checks
+        if (checkCount > maxChecks) {
+          clearInterval(checkInterval);
+          sendError('等待回應超時');
+          resolve();
+          return;
+        }
+
+        // Try to find response
+        const response = extractResponse();
+
+        if (response && response.trim().length > 50) { // Ensure we have substantial content
+          clearInterval(checkInterval);
+          console.log('[GeminiTube] Response extracted, length:', response.length);
+          sendResponse(response);
+          resolve();
+        }
+
+      }, 500); // Check every 500ms
+    });
+  }
+
+  /**
+   * Extract Gemini's response from the page
+   */
+  function extractResponse() {
+    // Gemini shows responses in message containers
+    // We need to find the latest AI response
+
+    const selectors = [
+      // Try various selectors for Gemini's response containers
+      '[data-test-id="model-response"]',
+      '.model-response-text',
+      '.message-content',
+      '[class*="response"]',
+      '[class*="message"][class*="model"]',
+      '.markdown-content',
+      // Fallback: look for any recent message containers
+      '[role="presentation"]',
+      'message-content'
+    ];
+
+    // Also try to find by structure
+    const allText = [];
+
+    // Method 1: Find specific response containers
+    for (const selector of selectors) {
+      const elements = document.querySelectorAll(selector);
+      if (elements.length > 0) {
+        // Get the last one (most recent)
+        const lastElement = elements[elements.length - 1];
+        const text = lastElement.innerText || lastElement.textContent;
+        if (text && text.trim().length > 50) {
+          return text.trim();
+        }
+      }
+    }
+
+    // Method 2: Find message bubbles/containers
+    const messageBubbles = document.querySelectorAll('[class*="message"], [class*="response"], [class*="bubble"]');
+    for (let i = messageBubbles.length - 1; i >= 0; i--) {
+      const bubble = messageBubbles[i];
+      // Skip user messages (usually on right or have user indicators)
+      if (bubble.textContent && bubble.textContent.trim().length > 100) {
+        const text = bubble.innerText || bubble.textContent;
+        // Check if this looks like a response (not the user's prompt)
+        if (!text.includes('https://www.youtube.com')) {
+          return text.trim();
+        }
+      }
+    }
+
+    // Method 3: Find markdown or formatted content
+    const markdownElements = document.querySelectorAll('[class*="markdown"], pre, code');
+    if (markdownElements.length > 0) {
+      let combined = '';
+      markdownElements.forEach(el => {
+        combined += (el.innerText || el.textContent) + '\n';
       });
-    } else {
-      fallbackCopy(text);
-    }
-  }
-
-  /**
-   * Fallback clipboard copy method
-   */
-  function fallbackCopy(text) {
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-
-    try {
-      document.execCommand('copy');
-    } catch (err) {
-      console.error('Fallback copy failed:', err);
-    }
-
-    document.body.removeChild(textarea);
-  }
-
-  /**
-   * Show a notification banner at the top of the page
-   */
-  function showNotification(message) {
-    // Remove existing notification if any
-    const existing = document.getElementById('geminitube-notification');
-    if (existing) {
-      existing.remove();
-    }
-
-    // Create notification element
-    const notification = document.createElement('div');
-    notification.id = 'geminitube-notification';
-    notification.textContent = message;
-    notification.style.cssText = `
-      position: fixed;
-      top: 20px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: #000;
-      color: #fff;
-      padding: 16px 24px;
-      border-radius: 8px;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      font-size: 14px;
-      font-weight: 500;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-      z-index: 10000;
-      animation: slideDown 0.3s ease-out;
-    `;
-
-    // Add animation
-    const style = document.createElement('style');
-    style.textContent = `
-      @keyframes slideDown {
-        from {
-          opacity: 0;
-          transform: translateX(-50%) translateY(-20px);
-        }
-        to {
-          opacity: 1;
-          transform: translateX(-50%) translateY(0);
-        }
+      if (combined.trim().length > 50) {
+        return combined.trim();
       }
-    `;
-    document.head.appendChild(style);
+    }
 
-    // Add to page
-    document.body.appendChild(notification);
-
-    // Auto-remove after 4 seconds
-    setTimeout(() => {
-      notification.style.animation = 'slideDown 0.3s ease-out reverse';
-      setTimeout(() => notification.remove(), 300);
-    }, 4000);
+    return null;
   }
 
-  console.log('GeminiTube injector loaded on Gemini page');
+  /**
+   * Send response back to background script
+   */
+  function sendResponse(response) {
+    chrome.runtime.sendMessage({
+      action: 'geminiResponse',
+      response: response
+    });
+  }
+
+  /**
+   * Send error back to background script
+   */
+  function sendError(errorMessage) {
+    chrome.runtime.sendMessage({
+      action: 'geminiResponse',
+      error: errorMessage
+    });
+  }
+
+  /**
+   * Utility: wait
+   */
+  function wait(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
 })();
