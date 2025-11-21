@@ -1,0 +1,10 @@
+<svg width="128" height="128" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg">
+  <!-- White background -->
+  <rect width="128" height="128" fill="white"/>
+
+  <!-- Black circle background -->
+  <circle cx="64" cy="64" r="56" fill="black"/>
+
+  <!-- White play triangle -->
+  <path d="M 50 40 L 50 88 L 88 64 Z" fill="white"/>
+</svg>

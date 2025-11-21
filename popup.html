@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GeminiTube</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      width: 320px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
+      background: #ffffff;
+      color: #000000;
+    }
+
+    .header {
+      padding: 20px;
+      border-bottom: 1px solid #e0e0e0;
+    }
+
+    h1 {
+      font-size: 18px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      letter-spacing: -0.5px;
+    }
+
+    .subtitle {
+      font-size: 12px;
+      color: #666666;
+    }
+
+    .content {
+      padding: 20px;
+    }
+
+    .info {
+      font-size: 13px;
+      line-height: 1.6;
+      margin-bottom: 16px;
+      color: #333333;
+    }
+
+    .button {
+      width: 100%;
+      padding: 12px 16px;
+      background: #000000;
+      color: #ffffff;
+      border: 1px solid #000000;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+      margin-bottom: 8px;
+      text-align: center;
+    }
+
+    .button:hover {
+      background: #333333;
+    }
+
+    .button-secondary {
+      background: #ffffff;
+      color: #000000;
+    }
+
+    .button-secondary:hover {
+      background: #f5f5f5;
+    }
+
+    .footer {
+      padding: 16px 20px;
+      border-top: 1px solid #e0e0e0;
+      font-size: 11px;
+      color: #666666;
+      text-align: center;
+    }
+
+    a {
+      color: #000000;
+      text-decoration: underline;
+    }
+
+    a:hover {
+      opacity: 0.7;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>GeminiTube</h1>
+    <div class="subtitle">YouTube Video Summarizer</div>
+  </div>
+
+  <div class="content">
+    <div class="info">
+      Open any YouTube video and click the ▶ button in the top-right corner to start analyzing.
+    </div>
+
+    <button id="openOptions" class="button">Settings</button>
+    <button id="openGuide" class="button button-secondary">How to Use</button>
+  </div>
+
+  <div class="footer">
+    Powered by Google Gemini AI
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
