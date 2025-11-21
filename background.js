@@ -1,143 +1,119 @@
 // GeminiTube Background Service Worker
+// Handles opening Gemini web interface with YouTube video analysis
 
 // Handle messages from content script
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (request.action === 'getTranscript') {
-    fetchTranscript(request.videoId)
-      .then(transcript => sendResponse({ transcript }))
-      .catch(error => sendResponse({ error: error.message }));
-    return true; // Keep channel open for async response
-  }
-
-  if (request.action === 'callGemini') {
-    callGeminiAPI(request.model, request.prompt)
-      .then(result => sendResponse({ result }))
-      .catch(error => sendResponse({ error: error.message }));
+  if (request.action === 'openGemini') {
+    openGeminiWithVideo(request.videoUrl, request.prompt, request.autoSubmit)
+      .then(result => sendResponse({ success: true, ...result }))
+      .catch(error => sendResponse({ success: false, error: error.message }));
     return true; // Keep channel open for async response
   }
 });
 
-// Fetch YouTube transcript
-async function fetchTranscript(videoId) {
+/**
+ * Open Gemini web interface and fill in the video URL and prompt
+ * @param {string} videoUrl - YouTube video URL
+ * @param {string} prompt - Analysis prompt
+ * @param {boolean} autoSubmit - Whether to auto-submit the prompt
+ */
+async function openGeminiWithVideo(videoUrl, prompt, autoSubmit = false) {
   try {
-    // Try to get transcript from YouTube's timedtext API
-    const response = await fetch(
-      `https://www.youtube.com/api/timedtext?v=${videoId}&lang=zh-TW&fmt=json3`
-    );
+    // Check if there's already a Gemini tab open
+    const tabs = await chrome.tabs.query({ url: 'https://gemini.google.com/*' });
 
-    if (!response.ok) {
-      // Try English if Traditional Chinese not available
-      const enResponse = await fetch(
-        `https://www.youtube.com/api/timedtext?v=${videoId}&lang=en&fmt=json3`
-      );
+    let geminiTab;
 
-      if (!enResponse.ok) {
-        throw new Error('Transcript not available for this video');
-      }
+    if (tabs.length > 0) {
+      // Reuse existing Gemini tab
+      geminiTab = tabs[0];
 
-      const data = await enResponse.json();
-      return formatTranscript(data);
+      // Focus the existing tab
+      await chrome.tabs.update(geminiTab.id, { active: true });
+      await chrome.windows.update(geminiTab.windowId, { focused: true });
+
+      // Reload the tab to ensure clean state
+      await chrome.tabs.reload(geminiTab.id);
+
+    } else {
+      // Create a new Gemini tab
+      geminiTab = await chrome.tabs.create({
+        url: 'https://gemini.google.com/app',
+        active: true
+      });
     }
 
-    const data = await response.json();
-    return formatTranscript(data);
+    // Wait for the tab to load
+    await waitForTabLoad(geminiTab.id);
 
-  } catch (error) {
-    console.error('Transcript fetch error:', error);
-    throw new Error('Could not fetch transcript');
-  }
-}
+    // Send message to the Gemini tab to fill in the content
+    await new Promise((resolve) => setTimeout(resolve, 2000)); // Extra wait for page initialization
 
-function formatTranscript(data) {
-  if (!data.events) return '';
-
-  let transcript = '';
-  let lastTime = 0;
-
-  for (const event of data.events) {
-    if (event.segs) {
-      const timeInSeconds = event.tStartMs / 1000;
-      const minutes = Math.floor(timeInSeconds / 60);
-      const seconds = Math.floor(timeInSeconds % 60);
-      const timestamp = `[${minutes}:${seconds.toString().padStart(2, '0')}]`;
-
-      // Add timestamp every 30 seconds or at significant gaps
-      if (timeInSeconds - lastTime > 30) {
-        transcript += `\n${timestamp} `;
-        lastTime = timeInSeconds;
-      }
-
-      // Add text segments
-      for (const seg of event.segs) {
-        if (seg.utf8) {
-          transcript += seg.utf8;
-        }
-      }
-      transcript += ' ';
-    }
-  }
-
-  return transcript.trim();
-}
-
-// Call Gemini API
-async function callGeminiAPI(model, prompt) {
-  try {
-    // Get API key from storage
-    const { geminiApiKey } = await chrome.storage.sync.get('geminiApiKey');
-
-    if (!geminiApiKey) {
-      throw new Error('Please set your Gemini API key in the extension options');
-    }
-
-    // Prepare API endpoint
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${geminiApiKey}`;
-
-    // Call Gemini API
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        contents: [{
-          parts: [{
-            text: prompt
-          }]
-        }],
-        generationConfig: {
-          temperature: 0.7,
-          topK: 40,
-          topP: 0.95,
-          maxOutputTokens: 8192,
-        }
-      })
+    await chrome.tabs.sendMessage(geminiTab.id, {
+      action: 'fillGemini',
+      videoUrl: videoUrl,
+      prompt: prompt,
+      autoSubmit: autoSubmit
     });
 
-    if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.error?.message || 'Gemini API error');
-    }
-
-    const data = await response.json();
-
-    // Extract text from response
-    if (data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
-      return data.candidates[0].content.parts[0].text;
-    }
-
-    throw new Error('Invalid response from Gemini API');
+    return {
+      tabId: geminiTab.id,
+      message: 'Gemini tab opened successfully'
+    };
 
   } catch (error) {
-    console.error('Gemini API error:', error);
-    throw error;
+    console.error('Error opening Gemini:', error);
+    throw new Error('Failed to open Gemini tab: ' + error.message);
   }
+}
+
+/**
+ * Wait for a tab to finish loading
+ * @param {number} tabId - Tab ID to wait for
+ */
+function waitForTabLoad(tabId) {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      reject(new Error('Tab load timeout'));
+    }, 30000); // 30 second timeout
+
+    function checkStatus() {
+      chrome.tabs.get(tabId, (tab) => {
+        if (chrome.runtime.lastError) {
+          clearTimeout(timeout);
+          reject(new Error(chrome.runtime.lastError.message));
+          return;
+        }
+
+        if (tab.status === 'complete') {
+          clearTimeout(timeout);
+          resolve();
+        } else {
+          setTimeout(checkStatus, 100);
+        }
+      });
+    }
+
+    checkStatus();
+  });
 }
 
 // Extension installation
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
-    // Open options page on first install
-    chrome.runtime.openOptionsPage();
+    // Show welcome message
+    console.log('GeminiTube installed! No API key needed - uses Gemini web interface.');
+  }
+
+  if (details.reason === 'update') {
+    console.log('GeminiTube updated to use Gemini web interface.');
+  }
+});
+
+// Handle tab updates to detect when Gemini page is ready
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  // Log when Gemini pages finish loading for debugging
+  if (changeInfo.status === 'complete' && tab.url && tab.url.includes('gemini.google.com')) {
+    console.log('Gemini page loaded:', tabId);
   }
 });
