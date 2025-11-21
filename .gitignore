@@ -19,6 +19,3 @@ Thumbs.db
 *.zip
 *.crx
 *.pem
-
-# Generated icons (keep SVG source)
-icons/*.png
